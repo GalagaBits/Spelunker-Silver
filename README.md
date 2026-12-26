@@ -34,8 +34,8 @@ everything else.
 | Frame | One picture of the guide star, 8 by 8 pixels |
 | Amplitude | How bright the star is |
 | X and Y centroid | Where the star is, in pixels |
-| X and Y width | How wide the star is |
-| Theta | The angle of the star's shape |
+| Larger and smaller width | How wide the star is along its long side and its short side |
+| Theta | The angle of the long side, from −90° to 90° (in radians). It means little if the star is nearly round. |
 | Background | The brightness around the star |
 | Jitter | How much the position scatters within about one second |
 | σ (sigma) | How much something usually varies |

@@ -45,6 +45,7 @@ body {
 main {
   flex: 1;
   min-width: 0;
+  overflow: hidden;           /* never draw anything under the controls */
   padding: 24px;
 }
 

@@ -9,21 +9,22 @@
 
 
 // Everything that can be plotted: its name in the code, and its label on the page.
-// The first seven are in the data files, in this order. jitter.js calculates the last.
+// sortWidths() below makes the two widths, and jitter.js calculates the jitter.
 export const SERIES = {
   amplitude: "Amplitude (counts)",
   x_centroid: "X centroid (pixels)",
   y_centroid: "Y centroid (pixels)",
-  x_stddev: "X width (pixels)",
-  y_stddev: "Y width (pixels)",
+  larger_width: "Larger width (pixels)",
+  smaller_width: "Smaller width (pixels)",
   theta: "Theta (radians)",
   background: "Background (counts)",
   jitter: "Jitter (pixels)",
 };
 
-// The names of the seven series in the data files.
-// Object.keys() lists the names in SERIES, and filter() keeps those that pass the test.
-const STORED = Object.keys(SERIES).filter((name) => name !== "jitter");
+// The names of the seven series in the data files, in the order in which they are stored.
+const STORED = [
+  "amplitude", "x_centroid", "y_centroid", "x_stddev", "y_stddev", "theta", "background",
+];
 
 // This stored number means "no value", because the star could not be measured.
 const NO_VALUE = 65535;
@@ -56,6 +57,35 @@ export async function loadPrograms() {
 
   // json() turns the text of the file into objects and lists.
   return response.json();
+}
+
+
+// Sorts the two widths of the star into the larger and the smaller one.
+//
+// The star is an oval, and the fit measures its width along two sides, X and Y. But the fit
+// may swap the two sides from one frame to the next, although the star did not change. Then
+// both widths seem to jump. The larger and the smaller width don't have that problem.
+//
+// Adds visit.larger_width and visit.smaller_width, and corrects visit.theta.
+function sortWidths(visit) {
+  visit.larger_width = new Float32Array(visit.frames);
+  visit.smaller_width = new Float32Array(visit.frames);
+
+  for (let i = 0; i < visit.frames; i++) {
+    const x = visit.x_stddev[i];
+    const y = visit.y_stddev[i];
+
+    // Math.max() gives the larger of two numbers, and Math.min() the smaller.
+    visit.larger_width[i] = Math.max(x, y);
+    visit.smaller_width[i] = Math.min(x, y);
+
+    // Theta is the angle of the X side. If Y is larger, turn theta by a quarter of a circle
+    // (90 degrees, or Math.PI / 2 radians), so that it is always the angle of the larger side.
+    // Turning left or right gives the same oval. We choose the one between -90 and 90 degrees.
+    if (y > x) {
+      visit.theta[i] += visit.theta[i] > 0 ? -Math.PI / 2 : Math.PI / 2;
+    }
+  }
 }
 
 
@@ -113,5 +143,7 @@ export async function loadVisit(program, observation, visit) {
     }
     firstFrame += file.frames;
   }
+
+  sortWidths(result);
   return result;
 }

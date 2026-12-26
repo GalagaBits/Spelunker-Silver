@@ -11,8 +11,8 @@ const COLORS = {
   amplitude: "#257de0",
   x_centroid: "#f47230",
   y_centroid: "#00a888",
-  x_stddev: "#d28e05",
-  y_stddev: "#e24d8b",
+  larger_width: "#d28e05",
+  smaller_width: "#e24d8b",
   theta: "#0a9c20",
   background: "#7a63e8",
   jitter: "#8a8f98",
@@ -28,7 +28,6 @@ const BOTTOM_MARGIN = 60;
 
 // Settings for Plotly itself.
 export const SETTINGS = {
-  responsive: true,     // follow the size of the window
   displaylogo: false,
   doubleClick: false,   // app.js zooms out itself, because Plotly would go back to the first visit
   modeBarButtonsToRemove: ["resetScale2d", "autoScale2d", "select2d", "lasso2d"],
@@ -186,6 +185,13 @@ function makeAlarmLines(visit, alarms) {
 }
 
 
+// Makes the plot as wide as its place on the page. app.js calls this when that changes.
+export function fitWidth(element) {
+  // relayout() changes only the settings that we name. The zoom stays the same.
+  Plotly.relayout(element, { width: element.clientWidth });
+}
+
+
 // Draws everything. app.js calls this again after every change.
 //
 //   element    the <div> on the page to draw in
@@ -211,6 +217,7 @@ export function drawPlot(element, { visit, zoomName, names, alarms, oneAxis, zoo
 
   const traces = [makeAlarmSigns(visit, alarms)];
   const layout = {
+    width: element.clientWidth,  // as wide as its place on the page. See also fitWidth().
     height: plotHeight + TOP_MARGIN + BOTTOM_MARGIN,
     margin: { l: 70, r: 20, t: TOP_MARGIN, b: BOTTOM_MARGIN },  // left, right, top, bottom
     paper_bgcolor: color("--background"),

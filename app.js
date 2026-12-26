@@ -10,7 +10,7 @@
 // "import" brings in functions from the other files.
 import { SERIES, loadPrograms, loadVisit } from "./data.js";
 import { addJitter, findAlarms } from "./jitter.js";
-import { SETTINGS, drawPlot } from "./plot.js";
+import { SETTINGS, drawPlot, fitWidth } from "./plot.js";
 
 // What the page shows when it opens.
 const FIRST_PROGRAM = "1510";
@@ -199,6 +199,10 @@ async function start() {
   await Plotly.newPlot(find("plot"), [], emptyLayout, SETTINGS);
   find("plot").on("plotly_relayout", handleZoom);
   find("plot").on("plotly_doubleclick", zoomOut);
+
+  // A ResizeObserver runs a function whenever something on the page changes size: here, the
+  // place of the plot. That happens when the visitor resizes the window or turns their phone.
+  new ResizeObserver(() => fitWidth(find("plot"))).observe(find("plot"));
 
   try {
     programs = await loadPrograms();
