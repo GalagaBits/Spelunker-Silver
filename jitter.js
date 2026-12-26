@@ -4,21 +4,21 @@
 //
 //     jitter = square root of (variance of x + variance of y)
 //
-// An ALARM is a moment when the jitter is far above normal:
+// SIGMAS say how unusual that is for this visit:
 //
-//     (jitter - normal) / spread  >  threshold
+//     sigmas = (jitter - normal) / spread
 //
-//     normal   the median jitter of the guide star file
-//     spread   how much the jitter usually varies around normal in that file
+//     normal   the median jitter of the visit
+//     spread   how much the jitter usually varies around normal
 //
-// Every file is judged on its own, because each one starts afresh with its own steadiness.
+// An ALARM is a peak in the jitter that is higher than the slider's number of sigmas.
 
 const FRAMES_BEFORE = 8;  // the 16 frames are: 8 before, the frame itself, and 7 after
 const FRAMES_AFTER = 7;
 
-// One bad frame raises the jitter for about a second. So alarming frames that are
-// less than this many milliseconds apart belong to the same alarm.
-const SAME_ALARM = 1000;
+// A shake swings back and forth, so it has many small peaks. Only the highest one within
+// this many milliseconds counts, so that one short shake gives one alarm.
+const PEAK_DISTANCE = 5000;
 
 
 // The variance of part of a list: the average squared distance from the mean.
@@ -70,64 +70,67 @@ function median(values) {
 // Measures the jitter of every frame, and adds two new lists to the visit:
 //
 //   visit.jitter   the jitter, in pixels
-//   visit.sigmas   how many times "spread" it is above normal
+//   visit.sigmas   how unusual it is
 export function addJitter(visit) {
   visit.jitter = new Float32Array(visit.frames);
-  visit.sigmas = new Float32Array(visit.frames);
 
   for (const file of visit.files) {
-    // 1. The jitter of each frame, from the 16 frames around it.
     for (let i = file.first; i < file.end; i++) {
-      // Math.max() and Math.min() stop the window at the beginning and end of the file.
+      // Math.max() and Math.min() stop the 16 frames at the beginning and end of the file,
+      // because the star can be in a different place in the next file.
       const first = Math.max(i - FRAMES_BEFORE, file.first);
       const end = Math.min(i + FRAMES_AFTER + 1, file.end);
+
+      // Math.sqrt() is the square root.
       visit.jitter[i] = Math.sqrt(
         variance(visit.x_centroid, first, end) + variance(visit.y_centroid, first, end)
       );
     }
-
-    // 2. What is normal for this file? slice() copies the part that belongs to it.
-    const jitter = visit.jitter.slice(file.first, file.end);
-    const normal = median(jitter);
-
-    // 3. How far is the jitter usually from normal? map() does the same thing to every
-    //    value: here, Math.abs() gives the distance, without a minus sign.
-    //    For ordinary noise, 1.4826 turns this distance into a standard deviation (σ).
-    const spread = 1.4826 * median(jitter.map((value) => Math.abs(value - normal)));
-
-    // 4. How unusual is each frame?
-    for (let i = file.first; i < file.end; i++) {
-      visit.sigmas[i] = (visit.jitter[i] - normal) / spread;
-    }
   }
+
+  const normal = median(visit.jitter);
+
+  // map() does the same thing to every value in a list. Here, Math.abs() gives the
+  // distance from normal, without a minus sign. For ordinary noise, multiplying the
+  // median distance by 1.4826 gives the standard deviation (σ).
+  const distances = visit.jitter.map((jitter) => Math.abs(jitter - normal));
+  const spread = 1.4826 * median(distances);
+
+  visit.sigmas = visit.jitter.map((jitter) => (jitter - normal) / spread);
 }
 
 
-// Finds the alarms.
+// Is this frame a peak? It is, if no other frame within PEAK_DISTANCE has more jitter.
 //
-//   threshold  how many sigmas above normal counts as an alarm
-//   returns    for each alarm, the number of the frame where the jitter stands out most
+//   frame    the number of the frame
+//   returns  true or false
+function isPeak(visit, frame) {
+  const { time, jitter } = visit;
+
+  // Look back in time. i-- means: go one frame back after every round.
+  for (let i = frame - 1; i >= 0 && time[frame] - time[i] <= PEAK_DISTANCE; i--) {
+    // ">=" here and ">" below: if two frames are equally high, only the first is a peak.
+    if (jitter[i] >= jitter[frame]) return false;
+  }
+
+  // Look ahead in time.
+  for (let i = frame + 1; i < visit.frames && time[i] - time[frame] <= PEAK_DISTANCE; i++) {
+    if (jitter[i] > jitter[frame]) return false;
+  }
+  return true;
+}
+
+
+// Finds the alarms. The peaks don't depend on the threshold, so a lower threshold can
+// only add alarms, never remove them.
+//
+//   threshold  how many sigmas a peak must have to be an alarm
+//   returns    a list with the frame number of each alarm
 export function findAlarms(visit, threshold) {
   const alarms = [];
-
-  for (const file of visit.files) {
-    let lastHighTime = -Infinity;  // when we last saw high jitter: never, so far
-
-    for (let i = file.first; i < file.end; i++) {
-      // "continue" skips to the next frame. Missing values are skipped here as well,
-      // because comparing with NaN is never true.
-      if (!(visit.sigmas[i] > threshold)) continue;
-
-      if (visit.time[i] - lastHighTime > SAME_ALARM) {
-        // It was quiet for a while, so this is a new alarm. push() adds it to the list.
-        alarms.push(i);
-      } else if (visit.sigmas[i] > visit.sigmas[alarms.at(-1)]) {
-        // The same alarm, but stronger here: remember this frame instead.
-        // at(-1) is the last one in the list.
-        alarms[alarms.length - 1] = i;
-      }
-      lastHighTime = visit.time[i];
-    }
+  for (let i = 0; i < visit.frames; i++) {
+    // "&&" means "and". push() adds the frame to the list.
+    if (visit.sigmas[i] > threshold && isPeak(visit, i)) alarms.push(i);
   }
   return alarms;
 }

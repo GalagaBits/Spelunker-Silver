@@ -46,6 +46,9 @@ round hill, to the star in every frame. Bad pixels were left out.
 
 - **Nothing is averaged.** When zoomed out, the plot draws the lowest and highest frame of each
   small group, so spikes never disappear. Zoom in, and every frame is drawn.
+- **An alarm is a peak in the jitter** that is far above normal for that visit. The slider sets how
+  far. Peaks within 5 seconds of a higher one don't count, so one short shake gives one alarm, and
+  a long one gives several. Around 3σ, many alarms are only noise.
 - **An alarm doesn't say why.** The telescope may have moved, or the star may have been lost, which
   makes the fit jump around.
 - **The vertical axes show the middle 99%** of the values, so that one bad fit can't flatten the plot.
