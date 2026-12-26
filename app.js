@@ -180,6 +180,14 @@ async function start() {
   // Draw again in the right colors when the visitor switches between light and dark.
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
 
+  // Add a home button to the plot's toolbar. Clicking it runs zoomOut().
+  SETTINGS.modeBarButtonsToAdd = [{
+    name: "home",
+    title: "Show the whole visit",   // appears when the mouse is over the button
+    icon: Plotly.Icons.home,
+    click: zoomOut,
+  }];
+
   // Make an empty plot first, because on() only works on a plot that exists.
   const emptyLayout = {
     height: 400,
