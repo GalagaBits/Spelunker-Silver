@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<!--
+  This file says WHAT is on the page. style.css says how it looks, and app.js makes it work.
+
+  HTML is made of tags. <p> starts a paragraph and </p> ends it.
+  id="..." gives a tag a name, so that app.js can find it.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Makes the page fit the screen of a phone -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spelunker Silver</title>
+  <meta name="description" content="See how JWST's guide stars moved, frame by frame.">
+  <link rel="stylesheet" href="style.css">
+  <!-- The small picture in the browser's tab: an orange triangle -->
+  <link rel="icon" href="icon.svg">
+
+  <!-- Plotly draws the plot. "integrity" is a fingerprint: if the file were ever changed
+       by someone else, the browser would refuse to run it. "defer" means: load the page first. -->
+  <script defer src="https://cdn.plot.ly/plotly-basic-4.4.0.min.js" crossorigin="anonymous"
+          integrity="sha384-NsjWoGUjeD8u7vUi64XRbTEcZOsKkhPVZaveQXAejKz6/ZdTWSq982f+A0icC3kr"></script>
+
+  <!-- Our own code. type="module" lets app.js import functions from the other files. -->
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+
+  <!-- Left: the plot -->
+  <main>
+    <div id="plot"></div>
+    <!-- role="status" makes screen readers read this text aloud when it changes -->
+    <p id="status" role="status">Loading...</p>
+  </main>
+
+  <!-- Right: the controls -->
+  <aside>
+    <h1>Spelunker Silver</h1>
+    <p>How steady was the James Webb Space Telescope? Each point is one picture of the
+       guide star it was following, about 16 pictures a second.</p>
+
+    <!-- <select> is a menu. app.js fills in the choices. -->
+    <label for="program">Program ID</label>
+    <select id="program"></select>
+
+    <label for="observation">Observation</label>
+    <select id="observation"></select>
+
+    <label for="visit">Visit</label>
+    <select id="visit"></select>
+
+    <!-- app.js puts a checkbox here for every series -->
+    <h2>Show</h2>
+    <div id="series"></div>
+
+    <h2>Jitter alarms</h2>
+    <label class="choice"><input type="checkbox" id="show-alarms" checked> Show alarms</label>
+    <label for="threshold" class="hint">Alarm when jitter is <output id="threshold-text">5</output>σ above normal</label>
+    <input type="range" id="threshold" min="1" max="20" step="0.5" value="5">
+    <p id="alarm-count" class="hint"></p>
+
+    <!-- Radio buttons with the same name: only one can be chosen at a time -->
+    <h2>Layout</h2>
+    <label class="choice"><input type="radio" name="layout" value="stacked" checked> Stacked</label>
+    <label class="choice"><input type="radio" name="layout" value="one-axis"> One axis (standardized)</label>
+
+    <p class="hint">Drag across the plot to zoom in. Double-click to zoom out.</p>
+    <p class="hint">Data: JWST Fine Guidance Sensor, from <a href="https://mast.stsci.edu">MAST</a> at STScI.
+       <a href="https://github.com/GalagaBits/Spelunker-Silver">How this works</a></p>
+  </aside>
+
+</body>
+</html>
