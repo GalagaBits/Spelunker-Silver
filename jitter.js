@@ -4,11 +4,12 @@
 //
 //     jitter = square root of (variance of x + variance of y)
 //
-// SIGMAS say how unusual that is for this visit:
+// A visit is made of one or more files. Some files are noisier than others, for example
+// because the guide star is fainter. So SIGMAS compare the jitter only with its own file:
 //
 //     sigmas = (jitter - normal) / spread
 //
-//     normal   the median jitter of the visit
+//     normal   the median jitter of the file
 //     spread   how much the jitter usually varies around normal
 //
 // An ALARM is a peak in the jitter that is higher than the slider's number of sigmas.
@@ -73,6 +74,7 @@ function median(values) {
 //   visit.sigmas   how unusual it is
 export function addJitter(visit) {
   visit.jitter = new Float32Array(visit.frames);
+  visit.sigmas = new Float32Array(visit.frames);
 
   for (const file of visit.files) {
     for (let i = file.first; i < file.end; i++) {
@@ -86,17 +88,21 @@ export function addJitter(visit) {
         variance(visit.x_centroid, first, end) + variance(visit.y_centroid, first, end)
       );
     }
+
+    // slice() copies one part of a list: here, the jitter of this file only.
+    const fileJitter = visit.jitter.slice(file.first, file.end);
+    const normal = median(fileJitter);
+
+    // map() does the same thing to every value in a list. Here, Math.abs() gives the
+    // distance from normal, without a minus sign. For ordinary noise, multiplying the
+    // median distance by 1.4826 gives the standard deviation (σ).
+    const distances = fileJitter.map((jitter) => Math.abs(jitter - normal));
+    const spread = 1.4826 * median(distances);
+
+    for (let i = file.first; i < file.end; i++) {
+      visit.sigmas[i] = (visit.jitter[i] - normal) / spread;
+    }
   }
-
-  const normal = median(visit.jitter);
-
-  // map() does the same thing to every value in a list. Here, Math.abs() gives the
-  // distance from normal, without a minus sign. For ordinary noise, multiplying the
-  // median distance by 1.4826 gives the standard deviation (σ).
-  const distances = visit.jitter.map((jitter) => Math.abs(jitter - normal));
-  const spread = 1.4826 * median(distances);
-
-  visit.sigmas = visit.jitter.map((jitter) => (jitter - normal) / spread);
 }
 
 

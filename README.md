@@ -30,6 +30,7 @@ everything else.
 |---|---|
 | Program | An approved JWST project, with a number |
 | Observation, visit | The parts of a program |
+| File | The parts of a visit. A new file starts when the telescope starts guiding again, or when a file is full |
 | Frame | One picture of the guide star, 8 by 8 pixels |
 | Amplitude | How bright the star is |
 | X and Y centroid | Where the star is, in pixels |
@@ -46,7 +47,7 @@ round hill, to the star in every frame. Bad pixels were left out.
 
 - **Nothing is averaged.** When zoomed out, the plot draws the lowest and highest frame of each
   small group, so spikes never disappear. Zoom in, and every frame is drawn.
-- **An alarm is a peak in the jitter** that is far above normal for that visit. The slider sets how
+- **An alarm is a peak in the jitter** that is far above normal for that file. The slider sets how
   far. Peaks within 5 seconds of a higher one don't count, so one short shake gives one alarm, and
   a long one gives several. Around 3σ, many alarms are only noise.
 - **An alarm doesn't say why.** The telescope may have moved, or the star may have been lost, which
