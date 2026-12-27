@@ -14,12 +14,14 @@
 //
 // An ALARM is a peak in the jitter that is higher than the slider's number of sigmas.
 
+import { SECOND } from "./data.js";
+
 const FRAMES_BEFORE = 8;  // the 16 frames are: 8 before, the frame itself, and 7 after
 const FRAMES_AFTER = 7;
 
 // A shake swings back and forth, so it has many small peaks. Only the highest one within
-// this many milliseconds counts, so that one short shake gives one alarm.
-const PEAK_DISTANCE = 5000;
+// this distance in time counts, so that one short shake gives one alarm.
+const PEAK_DISTANCE = 5 * SECOND;
 
 
 // The variance of part of a list: the average squared distance from the mean.
@@ -100,7 +102,9 @@ export function addJitter(visit) {
     const spread = 1.4826 * median(distances);
 
     for (let i = file.first; i < file.end; i++) {
-      visit.sigmas[i] = (visit.jitter[i] - normal) / spread;
+      // Without any spread we can't say what is unusual, and we can't divide by 0. Then the
+      // value is missing (NaN), and there are no alarms in this file.
+      visit.sigmas[i] = spread > 0 ? (visit.jitter[i] - normal) / spread : NaN;
     }
   }
 }

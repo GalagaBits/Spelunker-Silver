@@ -1,8 +1,14 @@
-// plot.js: draws the plot, using Plotly (https://plotly.com/javascript).
+// plot.js: draws the plots, using Plotly (https://plotly.com/javascript).
 //
 // Plotly needs two things:
-//   traces   a list of what to draw: lines and markers, with their x and y values
-//   layout   everything around it: axes, titles, colors and sizes
+//   traces   a list of what to draw: lines and marks, with their x and y values
+//   layout   everything around it: axes, texts, colors and sizes
+//
+// From top to bottom, there are rows with events, then the plots, then the time axis. Three
+// things lie on top of Plotly's drawing, because that is much faster than drawing again:
+// the line at the chosen frame, the values of that frame, and the plus and minus buttons.
+//
+// Times are Modified Julian Dates (MJD): the number of days since November 17, 1858.
 
 import { SERIES } from "./data.js";
 
@@ -18,53 +24,95 @@ const COLORS = {
   jitter: "#8a8f98",
 };
 const ALARM_COLOR = "#ff8c00";
+const FILE_COLOR = "#999999";
 
-// Heights in pixels.
-const PANEL_HEIGHT = 170;
-const ONE_AXIS_HEIGHT = 420;
-const ALARM_ROW_HEIGHT = 30;  // the row at the top, with the warning signs
-const TOP_MARGIN = 30;
-const BOTTOM_MARGIN = 60;
+// Sizes in pixels.
+const PANEL_HEIGHT = 62;   // the least height of a plot
+const ROW_HEIGHT = 17;     // a row with events
+const NAME_HEIGHT = 34;    // a name with its value, in the combined plot
+const LEAST_HEIGHT = 420;  // of everything together
+const TOP = 30;            // room for Plotly's buttons
+const BOTTOM = 50;         // room for the time axis
+const RIGHT = 12;
+const LEFT = 185;          // room for the names and the numbers
+const LEFT_ON_PHONE = 145;
+
+// The combined plot goes from -10σ to 10σ. Any more, and one bad fit would flatten all lines.
+const MOST_SIGMAS = 10;
+
+// How much one click on a plus or minus button zooms.
+const ZOOM_STEP = 1.5;
+
+// A screen is only a few thousand pixels wide, so drawing a million points would be slow
+// and look the same. See thinOut().
+const GROUPS = 3000;
 
 // Settings for Plotly itself.
 export const SETTINGS = {
   displaylogo: false,
-  doubleClick: false,   // app.js zooms out itself, because Plotly would go back to the first visit
-  modeBarButtonsToRemove: ["resetScale2d", "autoScale2d", "select2d", "lasso2d"],
+  doubleClick: false,     // app.js does this itself, see showWhole()
+  doubleClickDelay: 500,  // the most time between two clicks, in milliseconds
+  // The last one would send the plot to Plotly's website.
+  modeBarButtonsToRemove: ["resetScale2d", "autoScale2d", "select2d", "lasso2d", "sendChartToCloud"],
+  toImageButtonOptions: { filename: "spelunker-silver" },  // the camera button
 };
 
-// A screen is only a few thousand pixels wide, so drawing a million points would be slow
-// and look the same. See thinOut().
-const GROUPS = 4000;
+// Things to remember between two drawings.
+let shown = null;         // what is drawn now: the options that drawPlot() got
+const heights = new Map();  // the vertical zooms of the visitor: name of the plot -> [low, high]
 
 
-// Writes a time the way Plotly needs it, for example "2022-08-11T19:58:53.300Z".
-// Given only a number, Plotly would show the visitor's own time zone instead of UTC.
-function toPlotTime(milliseconds) {
-  return new Date(milliseconds).toISOString();
+// Finds a tag on the page by its id.
+function find(id) {
+  return document.getElementById(id);
 }
 
 
+// The name of a series without its unit: "Amplitude (counts)" becomes "Amplitude".
+function shortName(name) {
+  // split(" (") cuts the text in two, and [0] takes the first piece.
+  return SERIES[name].split(" (")[0];
+}
+
+
+// ---------- What to draw ----------
+
 // Finds the typical values of a series. The answer is kept, because sorting takes time.
 //
-//   returns  { low, high, middle, spread }: the range of the middle 99% of the values,
-//            the median, and the spread, which equals a standard deviation for ordinary noise
+//   returns  an object with
+//     height   the lowest and highest value to show: the middle 99%, so that one bad fit
+//              can't flatten the plot, and a little extra space
+//     digits   how many digits to write
+//     middle   the median
+//     spread   how much the values usually vary. For ordinary noise, this is σ.
 function summarize(visit, name) {
   // visit.summaries is our notebook. "??=" makes it the first time, if it isn't there yet.
   visit.summaries ??= {};
   if (visit.summaries[name]) return visit.summaries[name];
 
-  const sorted = visit[name].filter((value) => !Number.isNaN(value)).sort();
+  // Number.isFinite() is false for missing values.
+  const sorted = visit[name].filter(Number.isFinite).sort();
+  if (sorted.length === 0) return { height: [0, 1], digits: 6, middle: 0, spread: 1 };
 
   // The value below which a certain part of the data lies: 0.5 gives the median.
   const quantile = (part) => sorted[Math.floor(part * (sorted.length - 1))];
+  const low = quantile(0.005);
+  const high = quantile(0.995);
+
+  // "|| 1" uses 1 if the answer is 0.
+  const space = 0.1 * (high - low) || 1;
+  const height = [low - space, high + space];
+
+  // Large numbers need more digits, or small changes would be invisible. Math.log10() tells
+  // how many zeros a number has: 1000 gives 3.
+  const largest = Math.max(Math.abs(sorted[0]), Math.abs(sorted[sorted.length - 1]));
+  const digits = Math.ceil(Math.log10(largest / (height[1] - height[0]))) + 3;
 
   visit.summaries[name] = {
-    low: quantile(0.005),
-    high: quantile(0.995),
+    height,
+    digits: Math.max(6, digits),
     middle: quantile(0.5),
-    // The middle half of the data. Dividing by 1.349 makes it a standard deviation.
-    // "|| 1" uses 1 if the answer is 0, because we divide by it later.
+    // The middle half of the data. Dividing by 1.349 makes it a standard deviation (σ).
     spread: (quantile(0.75) - quantile(0.25)) / 1.349 || 1,
   };
   return visit.summaries[name];
@@ -103,15 +151,15 @@ function thinOut(values, first, end, groupSize) {
 
 // Makes the line for one series.
 //
-//   zoom      the visible [start, end] in milliseconds
-//   axis      which y axis to draw on: "y2" for the first panel, "y3" for the second...
-//   oneAxis   true if all series share an axis, so their values must be standardized
+//   zoom      the visible [start, end]
+//   axis      which y axis to draw on: "y2" for the first plot, "y3" for the second...
+//   combined  true if all series share one plot, so their values must be in σ
 //   returns   a trace for Plotly
-function makeLine(visit, name, zoom, axis, oneAxis) {
+function makeLine(visit, name, zoom, axis, combined) {
   const values = visit[name];
-  const { middle, spread } = summarize(visit, name);
+  const { middle, spread, digits } = summarize(visit, name);
 
-  // Also draw a little outside the visible part, so there is something to see when panning.
+  // Also draw a little outside the visible part, so there is something to see while moving.
   const extra = (zoom[1] - zoom[0]) / 2;
 
   // For each file, find the first frame and the end of the part that we need.
@@ -130,8 +178,8 @@ function makeLine(visit, name, zoom, axis, oneAxis) {
   const y = [];
   for (const { first, end } of parts) {
     for (const i of thinOut(values, first, end, groupSize)) {
-      x.push(toPlotTime(visit.time[i]));
-      y.push(oneAxis ? (values[i] - middle) / spread : values[i]);
+      x.push(visit.time[i]);
+      y.push(combined ? (values[i] - middle) / spread : values[i]);
     }
     // An empty point (null) ends the line here, so it doesn't bridge the gap to the next file.
     x.push(null);
@@ -141,145 +189,308 @@ function makeLine(visit, name, zoom, axis, oneAxis) {
   return {
     x, y,
     yaxis: axis,
-    // split(" (")[0] cuts "Amplitude (counts)" in two and takes the first piece.
-    name: SERIES[name].split(" (")[0],
+    name: shortName(name),
     mode: "lines",
-    line: { color: COLORS[name], width: 1.25 },
-    // What to show under the mouse: the value (%{y}) with 4 digits.
-    hovertemplate: "%{y:.4g}",
+    line: { color: COLORS[name], width: 1 },
+    // What to show under the mouse: the value (%{y}), with this many digits.
+    hovertemplate: combined
+      ? `${shortName(name)}: %{y:.2f}<extra></extra>`
+      : `%{y:.${digits}~g}<extra></extra>`,
   };
 }
 
 
-// Makes the warning signs in the top row.
-function makeAlarmSigns(visit, alarms) {
+// Makes one row with events, as small upright marks.
+//
+//   frames   the frame number of each event
+//   height   where the row is. The bottom row is at 0.5, the one above it at 1.5...
+function makeRow(visit, { name, color, frames }, height) {
   return {
-    x: alarms.map((i) => toPlotTime(visit.time[i])),
-    y: alarms.map(() => 0.5),  // halfway up the row, which goes from 0 to 1
-    // toFixed(1) writes a number with 1 digit after the point.
-    text: alarms.map((i) => `${visit.sigmas[i].toFixed(1)}σ above normal`),
+    x: frames.map((i) => visit.time[i]),
+    y: frames.map(() => height),
     yaxis: "y",
-    name: "Jitter alarm",
+    name,
     mode: "markers",
-    marker: { symbol: "triangle-up", size: 13, color: ALARM_COLOR },
-    hovertemplate: "%{text}",
-    showlegend: false,
+    marker: { symbol: "line-ns", size: ROW_HEIGHT - 6, line: { color, width: 2 } },
+    hoverinfo: "x+name",
   };
 }
 
 
-// Makes an orange line for each alarm, from the top to the bottom of the plot.
-function makeAlarmLines(visit, alarms) {
-  return alarms.map((i) => ({
-    type: "line",
-    x0: toPlotTime(visit.time[i]),
-    x1: toPlotTime(visit.time[i]),
-    // "paper" means: measured on the whole plot, where 0 is the bottom and 1 the top.
-    yref: "paper",
-    y0: 0,
-    y1: 1,
+// Makes the orange lines behind the plots, one for each alarm.
+//
+// All lines together are one shape, because hundreds of shapes would be slow. A path is a
+// drawing in letters: M moves the pen to a place, and V draws a vertical line from there.
+//
+//   top   where the plots end and the event rows start. 0 is the bottom and 1 the top.
+function makeAlarmLines(visit, alarms, top) {
+  return {
+    type: "path",
+    path: alarms.map((i) => `M${visit.time[i]},0V${top}`).join(""),
+    yref: "paper",   // measure the height on the whole drawing, not on one plot
     layer: "below",  // behind the data
-    opacity: 0.5,
+    opacity: 0.35,
     line: { color: ALARM_COLOR, width: 1 },
-  }));
+  };
 }
 
 
-// Makes the plot as wide as its place on the page. app.js calls this when that changes.
-export function fitWidth(element) {
-  // relayout() changes only the settings that we name. The zoom stays the same.
-  Plotly.relayout(element, { width: element.clientWidth });
+// ---------- Drawing ----------
+
+// Which plots there are: a list of { name, usual }, from top to bottom. "usual" is the height
+// scale that a plot has until the visitor changes it.
+function listPanels({ visit, names, combined }) {
+  if (names.length === 0) return [];
+  if (combined) return [{ name: "combined", usual: [-MOST_SIGMAS, MOST_SIGMAS] }];
+  return names.map((name) => ({ name, usual: summarize(visit, name).height }));
 }
 
 
 // Draws everything. app.js calls this again after every change.
 //
-//   element    the <div> on the page to draw in
-//   visit      from loadVisit() in data.js
-//   zoomName   while this text stays the same, Plotly keeps the visitor's zoom
-//   names      the series to show
-//   alarms     from findAlarms() in jitter.js
-//   oneAxis    true: all series on one axis. false: a panel for each
-//   zoom       the visible [start, end] in milliseconds, or null for the whole visit
-export function drawPlot(element, { visit, zoomName, names, alarms, oneAxis, zoom }) {
+//   options   an object with
+//     visit       from loadVisit() in data.js
+//     names       the series to show
+//     alarms      from findAlarms() in jitter.js, or null to leave them out
+//     combined    true: all series in one plot. false: a plot for each
+//     zoom        the visible [start, end]
+export function drawPlot(options) {
+  const { visit, names, alarms, combined, zoom } = options;
+
+  // A new visit starts with the usual heights.
+  if (shown === null || shown.visit !== visit) heights.clear();
+  shown = options;
+
   // Read the page's colors from style.css, so that the plot matches it.
   const style = getComputedStyle(document.documentElement);
   const color = (name) => style.getPropertyValue(name).trim();
 
-  const wholeVisit = [visit.time[0], visit.time[visit.frames - 1]];
+  // The event rows, from top to bottom.
+  const rows = [
+    { name: "File starts", color: FILE_COLOR, frames: visit.files.map((file) => file.first) },
+  ];
+  if (alarms) rows.push({ name: "Jitter alarms", color: ALARM_COLOR, frames: alarms });
 
-  // The panels: one for each series, or one for all of them together.
-  const panels = oneAxis
-    ? [{ title: "Standardized (σ from median)", names }]
-    : names.map((name) => ({ title: SERIES[name], names: [name] }));
-  const panelHeight = oneAxis ? ONE_AXIS_HEIGHT : PANEL_HEIGHT;
-  const plotHeight = ALARM_ROW_HEIGHT + panels.length * panelHeight;
+  // The plots fill the window. If there are too many for that, the page scrolls.
+  const panels = listPanels(options);
+  const rowsHeight = rows.length * ROW_HEIGHT + 6;
+  const least = combined ? names.length * NAME_HEIGHT : names.length * PANEL_HEIGHT;
+  const width = find("plots").clientWidth;
+  const onPhone = width < 600;
+  // On a phone, leave some of the screen for the controls, which are below the plots there.
+  const screen = document.documentElement.clientHeight * (onPhone ? 0.75 : 1);
+  const height = Math.max(screen, LEAST_HEIGHT, TOP + rowsHeight + least + BOTTOM);
+  const inside = height - TOP - BOTTOM;  // the height without the margins
+  const panelHeight = (inside - rowsHeight) / Math.max(1, panels.length);
+  const left = onPhone ? LEFT_ON_PHONE : LEFT;
 
-  const traces = [makeAlarmSigns(visit, alarms)];
+  // Plotly measures from the bottom: 0 is the bottom and 1 is the top. This turns a distance
+  // from the top, in pixels, into such a number.
+  const fromTop = (pixels) => 1 - pixels / inside;
+
+  // Row 0 is the top one, so it gets the largest height.
+  const rowHeights = rows.map((_, number) => rows.length - number - 0.5);
+  const traces = rows.map((row, number) => makeRow(visit, row, rowHeights[number]));
+
   const layout = {
-    width: element.clientWidth,  // as wide as its place on the page. See also fitWidth().
-    height: plotHeight + TOP_MARGIN + BOTTOM_MARGIN,
-    margin: { l: 70, r: 20, t: TOP_MARGIN, b: BOTTOM_MARGIN },  // left, right, top, bottom
+    width,
+    height,
+    margin: { l: left, r: RIGHT, t: TOP, b: BOTTOM },  // left, right, top, bottom
     paper_bgcolor: color("--background"),
     plot_bgcolor: color("--background"),
     font: { family: "system-ui, sans-serif", size: 12, color: color("--text") },
-    hovermode: "x unified",  // one box with the values of all lines
-    showlegend: oneAxis,
-    legend: { orientation: "h", y: -0.15 },
-    shapes: makeAlarmLines(visit, alarms),
-    uirevision: zoomName,
+    showlegend: false,
+    separators: ".",      // a point for decimals, and no commas in large numbers
+    hovermode: "x",       // show the values at the time of the mouse
+    hoverdistance: -1,    // also if the mouse is far from a line
+    dragmode: "zoom",
+    uirevision: "tools",  // while this stays the same, Plotly keeps the chosen tool, such as Pan
+    shapes: alarms?.length > 0 ? [makeAlarmLines(visit, alarms, fromTop(rowsHeight))] : [],
+    annotations: [],      // the names of the lines, see below
     xaxis: {
-      type: "date",
-      range: wholeVisit.map(toPlotTime),
-      title: { text: "Time (UTC)" },
-      anchor: "free",  // put the time axis at the very bottom, not on a panel
+      range: [...zoom],   // "[...x]" makes a copy, because Plotly changes the list
+      // A different uirevision every time makes Plotly use our range, and not its own.
+      uirevision: Math.random(),
+      title: { text: "Time (MJD)" },
+      anchor: "free",     // put the time axis at the very bottom, not on a plot
       position: 0,
       showgrid: false,
+      zeroline: false,
       linecolor: color("--line"),
+      exponentformat: "none",
+      nticks: onPhone ? 3 : 8,
+      hoverformat: ".7f",  // 7 digits after the point: about a hundredth of a second
     },
-    // The row with the warning signs, at the top.
+    // The axis of the event rows
     yaxis: {
-      domain: [1 - ALARM_ROW_HEIGHT / plotHeight, 1],
-      range: [0, 1],
-      fixedrange: true,  // cannot be zoomed
-      visible: false,
+      domain: [fromTop(rowsHeight), 1],
+      range: [0, rows.length],
+      fixedrange: true,  // can't be zoomed
+      tickvals: rowHeights,
+      ticktext: rows.map((row) => row.name),
+      showgrid: false,
+      zeroline: false,
     },
   };
 
-  // forEach() does something for every panel. "number" counts them: 0, 1, 2...
+  // forEach() does something for every plot. "number" counts them: 0, 1, 2...
+  find("buttons").replaceChildren();  // remove the old buttons
   panels.forEach((panel, number) => {
-    // Plotly calls the axes y, y2, y3... y is the alarm row, so the panels start at y2.
-    const axis = `y${number + 2}`;
+    const top = rowsHeight + number * panelHeight;
 
-    // The lowest and highest typical value of all series in this panel.
-    const ranges = panel.names.map((name) => {
-      const { low, high, middle, spread } = summarize(visit, name);
-      return oneAxis ? [(low - middle) / spread, (high - middle) / spread] : [low, high];
-    });
-    // "..." hands over the values in a list one by one.
-    const low = Math.min(...ranges.map((range) => range[0]));
-    const high = Math.max(...ranges.map((range) => range[1]));
-    const space = (high - low) * 0.1 || 1;
-
-    // Where the panel is, as part of the plot's height: 1 is the top and 0 the bottom.
-    const top = (plotHeight - ALARM_ROW_HEIGHT - number * panelHeight) / plotHeight;
-    const bottom = top - panelHeight / plotHeight;
-
+    // Plotly calls the axes y, y2, y3... y is for the event rows, so the plots start at y2.
     layout[`yaxis${number + 2}`] = {
-      domain: [bottom + 0.01, Math.max(top - 0.01, bottom + 0.02)],  // a small gap between panels
-      range: [low - space, high + space],
-      title: { text: panel.title },
+      domain: [fromTop(top + panelHeight - 6), fromTop(top)],  // 6 pixels between the plots
+      // "a ?? b" means: a, or b if there is no a.
+      range: [...(heights.get(panel.name) ?? panel.usual)],
+      uirevision: Math.random(),
       gridcolor: color("--line"),
       zeroline: false,
-      uirevision: `${zoomName} ${panel.title}`,
+      nticks: combined ? 10 : 4,
+      ticksuffix: combined ? "σ" : "",
+      exponentformat: "none",
     };
-
-    for (const name of panel.names) {
-      traces.push(makeLine(visit, name, zoom ?? wholeVisit, axis, oneAxis));
-    }
+    find("buttons").append(makeButtons(number, TOP + top));
   });
+
+  find("values").replaceChildren();
+  names.forEach((name, number) => {
+    traces.push(makeLine(visit, name, zoom, combined ? "y2" : `y${number + 2}`, combined));
+
+    // The name goes to the left of its plot. In the combined plot, they go below each other.
+    const top = rowsHeight + number * (combined ? NAME_HEIGHT : panelHeight);
+    layout.annotations.push({
+      text: `<b>${shortName(name)}</b>`,
+      font: { color: COLORS[name] },
+      xref: "paper", yref: "paper", x: 0, y: fromTop(top),
+      xanchor: "left", yanchor: "top", xshift: 8 - left,
+      borderpad: 0, showarrow: false,
+    });
+
+    // Its value in the chosen frame goes below the name. moveMarker() fills it in.
+    const value = document.createElement("div");
+    value.style.color = COLORS[name];
+    value.style.top = `${TOP + top + 17}px`;
+    find("values").append(value);
+  });
+
+  find("marker").style.top = `${TOP + rowsHeight}px`;
+  find("marker").style.height = `${inside - rowsHeight}px`;
 
   // react() draws the plot, or changes only what is different if there already is one.
   // Without "return", app.js could not wait until it is finished.
-  return Plotly.react(element, traces, layout, SETTINGS);
+  return Plotly.react(find("plot"), traces, layout, SETTINGS);
+}
+
+
+// ---------- The chosen frame ----------
+
+// Shows the line at the chosen frame, and the value of every series in that frame.
+export function moveMarker(frame) {
+  if (shown === null) return;
+
+  shown.names.forEach((name, number) => {
+    const value = shown.visit[name][frame];
+    const { digits } = summarize(shown.visit, name);
+    // toPrecision() rounds to a number of digits, and Number() takes off the zeros at the end.
+    find("values").children[number].textContent =
+      Number.isNaN(value) ? "–" : Number(value.toPrecision(digits));
+  });
+
+  // _fullLayout is where Plotly keeps how it drew everything. l2p() turns a time into a
+  // distance in pixels from the left side of the plot, which is at _offset.
+  const axis = find("plot")._fullLayout.xaxis;
+  const x = axis.l2p(shown.visit.time[frame]);
+  find("marker").style.left = `${axis._offset + x}px`;
+  find("marker").hidden = x < 0 || x > axis._length;  // outside the visible part
+}
+
+
+// The time at a place on the screen.
+//
+//   event     what the browser tells about a click
+//   returns   the time (MJD)
+export function timeAt(event) {
+  const axis = find("plot")._fullLayout.xaxis;
+  // p2l() is the opposite of l2p(): it turns pixels into a time.
+  return axis.p2l(event.clientX - find("plot").getBoundingClientRect().left - axis._offset);
+}
+
+
+// ---------- Vertical zoom ----------
+
+// Makes the plus and minus buttons of one plot.
+//
+//   number   which plot: 0 is the top one
+//   top      where the plot starts, in pixels
+function makeButtons(number, top) {
+  const group = document.createElement("div");
+  group.style.top = `${top + 3}px`;
+
+  for (const [text, title, size] of [["+", "Zoom in on this plot", 1 / ZOOM_STEP], ["−", "Zoom out", ZOOM_STEP]]) {
+    const button = document.createElement("button");
+    button.textContent = text;
+    button.title = title;
+    button.addEventListener("click", () => zoomHeight(number, size));
+    group.append(button);
+  }
+  return group;
+}
+
+
+// Makes the height scale of one plot larger or smaller. The middle of the visible data stays
+// where it is on the screen, so that the line can't disappear.
+//
+//   size   how much larger the scale gets. Less than 1 zooms in.
+function zoomHeight(number, size) {
+  const { visit, names, combined, zoom } = shown;
+  const axis = `yaxis${number + 2}`;
+  const [low, high] = find("plot")._fullLayout[axis].range;
+
+  let middle = 0;  // in the combined plot, every line has its median at 0
+  if (!combined) {
+    // Take the visible values, put them in order, and choose the one in the middle.
+    const visible = visit[names[number]].filter(
+      (value, i) => Number.isFinite(value) && visit.time[i] >= zoom[0] && visit.time[i] <= zoom[1]
+    ).sort();
+    middle = visible[Math.floor(visible.length / 2)] ?? (low + high) / 2;
+  }
+
+  // relayout() changes only the settings that we name.
+  Plotly.relayout(find("plot"), {
+    [`${axis}.range`]: [middle + (low - middle) * size, middle + (high - middle) * size],
+  });
+}
+
+
+// Remembers the height scales after the visitor changed one. app.js calls this.
+export function rememberHeights() {
+  listPanels(shown).forEach(({ name }, number) => {
+    heights.set(name, [...find("plot")._fullLayout[`yaxis${number + 2}`].range]);
+  });
+}
+
+
+// Forgets them, so that the next drawing uses the usual heights again.
+export function forgetHeights() {
+  heights.clear();
+}
+
+
+// Shows the buttons of the plot that the mouse is over, and hides the others.
+export function showButtons(event) {
+  const layout = find("plot")._fullLayout;
+  const y = event.clientY - find("plot").getBoundingClientRect().top;
+
+  [...find("buttons").children].forEach((group, number) => {
+    const axis = layout[`yaxis${number + 2}`];
+    // toggle() adds the class "show" if the test is true, and takes it off if it is false.
+    group.classList.toggle("show", y >= axis._offset && y <= axis._offset + axis._length);
+  });
+}
+
+
+// Hides all of them, when the mouse leaves the plots.
+export function hideButtons() {
+  for (const group of find("buttons").children) group.classList.remove("show");
 }

@@ -13,8 +13,9 @@
   <title>Spelunker Silver</title>
   <meta name="description" content="See how JWST's guide stars moved, frame by frame.">
   <link rel="stylesheet" href="style.css">
-  <!-- The small picture in the browser's tab: an orange triangle -->
-  <link rel="icon" href="icon.svg">
+  <!-- The small picture in the browser's tab, for light and for dark mode -->
+  <link rel="icon" href="images/icon.png" media="(prefers-color-scheme: light)">
+  <link rel="icon" href="images/icon_dark.png" media="(prefers-color-scheme: dark)">
 
   <!-- Plotly draws the plot. "integrity" is a fingerprint: if the file were ever changed
        by someone else, the browser would refuse to run it. "defer" means: load the page first. -->
@@ -26,16 +27,24 @@
 </head>
 <body>
 
-  <!-- Left: the plot -->
-  <main>
+  <!-- Left: the plots. Plotly draws in #plot, and plot.js puts the other three on top of it. -->
+  <main id="plots">
     <div id="plot"></div>
-    <!-- role="status" makes screen readers read this text aloud when it changes -->
-    <p id="status" role="status">Loading...</p>
+    <div id="marker" hidden></div>  <!-- the line at the chosen frame -->
+    <div id="values"></div>         <!-- the values of that frame -->
+    <div id="buttons"></div>        <!-- the plus and minus buttons -->
   </main>
 
   <!-- Right: the controls -->
   <aside>
-    <h1>Spelunker Silver</h1>
+    <!-- <picture> chooses the first source that fits: the logo with white letters in dark mode.
+         "alt" is what screen readers say. -->
+    <h1>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="images/logo_dark.png">
+        <img src="images/logo.png" alt="Spelunker Silver">
+      </picture>
+    </h1>
     <p>How steady was the James Webb Space Telescope? Each point is one picture of the
        guide star it was following, about 16 pictures a second.</p>
 
@@ -43,28 +52,45 @@
     <label for="program">Program ID</label>
     <select id="program"></select>
 
-    <label for="observation">Observation</label>
-    <select id="observation"></select>
+    <div class="side-by-side">
+      <div>
+        <label for="observation">Observation</label>
+        <select id="observation"></select>
+      </div>
+      <div>
+        <label for="visit">Visit</label>
+        <select id="visit"></select>
+      </div>
+    </div>
 
-    <label for="visit">Visit</label>
-    <select id="visit"></select>
+    <!-- role="status" makes screen readers read this text aloud when it changes -->
+    <p id="status" role="status">Loading...</p>
+
+    <!-- Radio buttons with the same name: only one can be chosen at a time -->
+    <h2>Plots</h2>
+    <div class="side-by-side">
+      <label class="choice"><input type="radio" name="layout" value="stacked" checked> Stacked</label>
+      <label class="choice"><input type="radio" name="layout" value="combined"> Combined</label>
+    </div>
 
     <!-- app.js puts a checkbox here for every series -->
     <h2>Show</h2>
     <div id="series"></div>
 
-    <h2>Jitter alarms</h2>
-    <label class="choice"><input type="checkbox" id="show-alarms" checked> Show alarms</label>
-    <label for="threshold" class="hint">Alarm when jitter is <output id="threshold-text">5</output>σ above normal</label>
+    <label class="choice"><input type="checkbox" id="show-alarms" checked> Jitter alarms</label>
+
+    <label for="threshold">Jitter threshold</label>
     <input type="range" id="threshold" min="1" max="20" step="0.5" value="5">
     <p id="alarm-count" class="hint"></p>
 
-    <!-- Radio buttons with the same name: only one can be chosen at a time -->
-    <h2>Layout</h2>
-    <label class="choice"><input type="radio" name="layout" value="stacked" checked> Stacked</label>
-    <label class="choice"><input type="radio" name="layout" value="one-axis"> One axis (standardized)</label>
+    <!-- app.js writes about the chosen frame here -->
+    <h2>Chosen frame</h2>
+    <p id="frame"></p>
 
-    <p class="hint">Drag across the plot to zoom in. Double-click to zoom out.</p>
+    <h2>How to use it</h2>
+    <p class="hint">Drag over a plot to zoom in. Double-click to see the whole visit.</p>
+    <p class="hint">Click a plot to choose a frame. The left and right arrow keys go one frame back or on.</p>
+    <p class="hint">Move the mouse over a plot and use + and − to change its height.</p>
     <p class="hint">Data: JWST Fine Guidance Sensor, from <a href="https://mast.stsci.edu">MAST</a> at STScI.
        <a href="https://github.com/GalagaBits/Spelunker-Silver">How this works</a></p>
   </aside>

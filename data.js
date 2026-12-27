@@ -21,6 +21,9 @@ export const SERIES = {
   jitter: "Jitter (pixels)",
 };
 
+// One second as part of a day, because times are in days (see toMJD() below).
+export const SECOND = 1 / 86400;
+
 // The names of the seven series in the data files, in the order in which they are stored.
 const STORED = [
   "amplitude", "x_centroid", "y_centroid", "x_stddev", "y_stddev", "theta", "background",
@@ -60,6 +63,15 @@ export async function loadPrograms() {
 }
 
 
+// Turns the times in the data files into Modified Julian Dates (MJD), which astronomers use:
+// the number of days since November 17, 1858.
+//
+//   milliseconds   since January 1, 1970, which was day 40587
+function toMJD(milliseconds) {
+  return milliseconds / 1000 * SECOND + 40587;
+}
+
+
 // Sorts the two widths of the star into the larger and the smaller one.
 //
 // The star is an oval, and the fit measures its width along two sides, X and Y. But the fit
@@ -94,7 +106,7 @@ function sortWidths(visit) {
 //   returns  one object that holds the whole visit:
 //     frames                  how many frames there are
 //     files                   where each guide star file begins and ends, as frame numbers
-//     time                    the time of every frame, in milliseconds since 1970
+//     time                    the time of every frame (MJD)
 //     amplitude, x_centroid   and so on: the value in every frame
 export async function loadVisit(program, observation, visit) {
   const path = `data/${program}/${observation}-${visit}`;
@@ -127,7 +139,7 @@ export async function loadVisit(program, observation, visit) {
     // The frames are evenly spaced between the file's start and end time.
     const timeStep = (file.end - file.start) / (file.frames - 1);
     for (let i = 0; i < file.frames; i++) {
-      result.time[firstFrame + i] = file.start + i * timeStep;
+      result.time[firstFrame + i] = toMJD(file.start + i * timeStep);
     }
 
     // The numbers come one series after the other: all amplitudes, then all x, and so on.

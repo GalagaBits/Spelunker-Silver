@@ -13,7 +13,8 @@
   --text: #191919;
   --muted: #666666;
   --line: #e6e6e6;
-  --accent: #257de0;
+  --panel: #f7f7f7;           /* behind the controls */
+  --accent: #3f77a3;
 }
 
 /* Visitors who use dark mode get these colors instead. */
@@ -23,7 +24,8 @@
     --text: #efefef;
     --muted: #9c9c9c;
     --line: #262626;
-    --accent: #338ced;
+    --panel: #323232;
+    --accent: #8fb3d0;
   }
 }
 
@@ -41,31 +43,72 @@ body {
   accent-color: var(--accent);
 }
 
-/* The plot takes all the width that the controls leave over. */
+/* Always show the scrollbar. Otherwise the plots would change width when it appears. */
+html { overflow-y: scroll; }
+
+/* The plots take all the width that the controls leave over. */
 main {
   flex: 1;
   min-width: 0;
   overflow: hidden;           /* never draw anything under the controls */
-  padding: 24px;
+  position: relative;         /* the things below are placed relative to this */
 }
+
+/* The line at the chosen frame. "pointer-events: none" lets the mouse go right through it. */
+#marker {
+  position: absolute;
+  width: 1px;
+  background: var(--text);
+  pointer-events: none;
+}
+
+/* The value of every series in the chosen frame, below its name */
+#values div {
+  position: absolute;
+  left: 8px;
+  font: 12px system-ui, sans-serif;
+  pointer-events: none;
+}
+
+/* The plus and minus buttons of one plot. They only show while the mouse is over that plot. */
+#buttons div {
+  position: absolute;
+  right: 16px;
+  display: none;
+  gap: 4px;
+}
+#buttons div.show { display: flex; }
+#buttons button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--muted);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--text);
+  font: 16px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+#buttons button:hover { background: var(--background); }
 
 /* The controls stay in place while the plot scrolls. */
 aside {
-  width: 280px;
+  width: 300px;
   height: 100vh;
   position: sticky;
   top: 0;
   overflow-y: auto;           /* scrolls when the window is too low */
-  padding: 24px 20px;
-  border-left: 1px solid var(--line);
+  padding: 20px;
+  background: var(--panel);
 }
 
-h1 { margin: 0 0 8px; font-size: 18px; }
+h1 { margin: 0 0 12px; }
+h1 img { display: block; width: 100%; }
 
 /* Small grey headings above each group of controls */
-h2, label[for]:not(.hint) {
+h2, label[for] {
   display: block;
-  margin: 18px 0 6px;
+  margin: 14px 0 4px;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
@@ -87,8 +130,15 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 3px 0;
+  padding: 1px 0;
 }
+
+/* Things next to each other, all equally wide */
+.side-by-side { display: flex; gap: 12px; }
+.side-by-side > * { flex: 1; }
+
+/* Keep the line breaks that app.js puts in this text, and make all digits equally wide. */
+#frame { margin: 0; white-space: pre-line; font-variant-numeric: tabular-nums; }
 
 /* Small grey text */
 .hint, #status {
@@ -102,6 +152,5 @@ a { color: var(--accent); }
 /* On a narrow screen, such as a phone, the controls go below the plot. */
 @media (max-width: 700px) {
   body { display: block; }
-  main { padding: 8px; }
-  aside { width: 100%; height: auto; position: static; border: none; }
+  aside { width: 100%; height: auto; position: static; }
 }
