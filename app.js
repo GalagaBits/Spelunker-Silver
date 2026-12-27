@@ -13,6 +13,7 @@ import { SECOND, SERIES, loadPrograms, loadVisit } from "./data.js";
 import { addJitter, findAlarms } from "./jitter.js";
 import {
   SETTINGS, drawPlot, forgetHeights, hideButtons, moveMarker, rememberHeights, showButtons, timeAt,
+  zoomTime,
 } from "./plot.js";
 
 // What the page shows when it opens.
@@ -263,8 +264,18 @@ async function start() {
   // Draw again in the right colors when the visitor switches between light and dark.
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
 
-  // Add a home button to the plot's toolbar. Clicking it runs showWhole().
+  // Add three buttons to the plot's toolbar: plus, minus and home. "click" is what they do.
   SETTINGS.modeBarButtonsToAdd = [{
+    name: "timeIn",
+    title: "Zoom in on the time",
+    icon: Plotly.Icons.zoom_plus,
+    click: () => zoomTime(1 / 2),
+  }, {
+    name: "timeOut",
+    title: "Zoom out",
+    icon: Plotly.Icons.zoom_minus,
+    click: () => zoomTime(2),
+  }, {
     name: "home",
     title: "Show the whole visit",   // appears when the mouse is over the button
     icon: Plotly.Icons.home,

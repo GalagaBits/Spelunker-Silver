@@ -52,8 +52,11 @@ export const SETTINGS = {
   displaylogo: false,
   doubleClick: false,     // app.js does this itself, see showWhole()
   doubleClickDelay: 500,  // the most time between two clicks, in milliseconds
-  // The last one would send the plot to Plotly's website.
-  modeBarButtonsToRemove: ["resetScale2d", "autoScale2d", "select2d", "lasso2d", "sendChartToCloud"],
+  // sendChartToCloud would send the plot to Plotly's website. Plotly's own plus and minus
+  // (zoomIn2d and zoomOut2d) also change the heights, so app.js adds our own.
+  modeBarButtonsToRemove: [
+    "resetScale2d", "autoScale2d", "select2d", "lasso2d", "sendChartToCloud", "zoomIn2d", "zoomOut2d",
+  ],
   toImageButtonOptions: { filename: "spelunker-silver" },  // the camera button
 };
 
@@ -417,7 +420,23 @@ export function timeAt(event) {
 }
 
 
-// ---------- Vertical zoom ----------
+// ---------- Zoom buttons ----------
+
+// Shows a shorter or longer time. The middle stays where it is, and so do the height scales.
+//
+//   size   how much longer the time gets. Less than 1 zooms in.
+export function zoomTime(size) {
+  const [start, end] = find("plot")._fullLayout.xaxis.range;
+  const middle = (start + end) / 2;
+  const half = (end - start) / 2 * size;
+
+  // relayout() changes only the settings that we name. Then Plotly calls handleZoom() in app.js.
+  Plotly.relayout(find("plot"), {
+    "xaxis.range[0]": middle - half,
+    "xaxis.range[1]": middle + half,
+  });
+}
+
 
 // Makes the plus and minus buttons of one plot.
 //
@@ -456,7 +475,6 @@ function zoomHeight(number, size) {
     middle = visible[Math.floor(visible.length / 2)] ?? (low + high) / 2;
   }
 
-  // relayout() changes only the settings that we name.
   Plotly.relayout(find("plot"), {
     [`${axis}.range`]: [middle + (low - middle) * size, middle + (high - middle) * size],
   });

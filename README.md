@@ -29,6 +29,7 @@ It has a sample of 20 programs. Anyone can use it, and there is nothing to insta
 | Choose what to look at | Choose a program, observation and visit on the right |
 | Choose what to plot | Tick it under **Show** |
 | Zoom in | Drag over a plot |
+| Zoom in or out in time only | Click **+** or **−** in the toolbar at the top right |
 | Move in time | Choose **Pan** in the toolbar at the top right, then drag |
 | See the whole visit again | Double-click, press Home, or click the house in the toolbar |
 | Change the height of one plot | Move the mouse over it and click **+** or **−** |
